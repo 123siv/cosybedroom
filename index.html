@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cozy Bedroom & Study | 3D Interactive Room</title>
+  <meta name="description" content="A warm, immersive, first-person 3D interactive bedroom and study inspired by architectural CAD blueprints and cozy living spaces.">
+
+  <!-- Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Marck+Script&family=Crimson+Pro:ital,wght@0,400;0,600;1,400;1,600&family=Outfit:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,400;1,600&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- External Stylesheet -->
+  <link rel="stylesheet" href="./css/style.css">
+
+  <!-- Three.js ES Modules Import Map -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+
+  <!-- WebGL Canvas -->
+  <canvas id="webgl-canvas"></canvas>
+
+  <!-- Floating 3D Interaction Badges (Matching Reference Image) -->
+  <div id="floating-badges-container"></div>
+
+  <!-- Reticle -->
+  <div id="crosshair-container">
+    <div class="reticle-ring"></div>
+    <div class="reticle-dot"></div>
+    <div id="reticle-label"></div>
+  </div>
+
+  <!-- Mouse Look Mode Indicator / Switcher Pill -->
+  <div id="mouse-mode-badge" title="Click to cycle Look Mode (or press Esc)">
+    <span class="mode-dot"></span>
+    <span id="mode-text">MOUSE TRACK LOOK</span>
+    <span class="mode-key-hint">ESC: SWITCH</span>
+  </div>
+
+  <!-- Dynamic Mode Toast Notification -->
+  <div id="mode-toast" class="toast-hidden"></div>
+
+  <!-- Top Bar Actions (Audio & 3D Model Download) -->
+  <div id="top-bar-actions">
+    <button id="btn-export-models" title="Download 3D Models (.GLB for React Three Fiber)">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+        <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+        <line x1="12" y1="22.08" x2="12" y2="12"></line>
+      </svg>
+      <span>3D MODELS (.GLB)</span>
+    </button>
+
+    <!-- Audio Toggle -->
+    <button id="sound-toggle" title="Toggle Sound FX">
+      <svg viewBox="0 0 24 24" id="sound-icon">
+        <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+      </svg>
+    </button>
+  </div>
+
+  <!-- FPS Counter (Bottom Left - Matching Reference Image) -->
+  <div id="fps-counter">FPS: 60</div>
+
+  <!-- WebGL Status (Bottom Right - Matching Reference Image) -->
+  <div id="webgl-status">WEBGL 2.0 ACTIVE</div>
+
+  <!-- Dedicated 3D Room Loading Popup Screen -->
+  <div id="loading-screen">
+    <div class="loading-card">
+      <div class="loading-icon-wrapper">
+        <div class="loading-pulse-ring"></div>
+        <div class="loading-icon">🏠</div>
+      </div>
+      <div class="loading-badge">WEBGL 2.0 &bull; 3D INTERACTIVE ROOM</div>
+      <h2>Cozy Bedroom &amp; Study</h2>
+      <p id="loading-status-text">Loading 3D Models &amp; Shaders...</p>
+
+      <div class="loading-progress-container">
+        <div id="loading-progress-bar" style="width: 15%;"></div>
+      </div>
+      <div class="loading-meta">
+        <span id="loading-percent-label">15%</span>
+        <span id="loading-asset-counter">INITIALIZING ENVIRONMENT…</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function() {
+      const screen  = document.getElementById('loading-screen');
+      const bar     = document.getElementById('loading-progress-bar');
+      const label   = document.getElementById('loading-percent-label');
+      const status  = document.getElementById('loading-status-text');
+      const counter = document.getElementById('loading-asset-counter');
+
+      let currentPct = 15;
+      const modelNames = [
+        'FurniMesh Bed & Nightstand',
+        'Modern Study Desk',
+        'Gaming Chair & RGB PC Case',
+        'Wireless Mouse & Keyboard',
+        'Curved Monitor & Telecaster Guitar',
+        'Wall Shelves & Ceramic Vase',
+        'Cozy Sofa & Lighting'
+      ];
+
+      window.addEventListener('glb-progress', (e) => {
+        const { loaded, total } = e.detail;
+        if (total > 0) {
+          const calcPct = Math.min(95, Math.round(15 + (loaded / total) * 80));
+          currentPct = Math.max(currentPct, calcPct);
+          if (bar) bar.style.width = currentPct + '%';
+          if (label) label.textContent = currentPct + '%';
+          if (counter) counter.textContent = 'ASSETS ' + loaded + ' / ' + total;
+          const nameIndex = Math.min(loaded, modelNames.length - 1);
+          if (status) status.textContent = 'Loaded ' + modelNames[nameIndex] + '...';
+        }
+      });
+
+      window.addEventListener('room-ready', () => {
+        if (bar) bar.style.width = '100%';
+        if (label) label.textContent = '100%';
+        if (status) status.textContent = '✨ 3D Room Loaded & Ready!';
+        if (counter) counter.textContent = 'ALL ASSETS READY';
+        setTimeout(() => {
+          if (screen) {
+            screen.classList.add('fade-out');
+            setTimeout(() => screen.remove(), 700);
+          }
+        }, 500);
+      });
+
+      // Fallback timer ensures loading screen never gets stuck
+      setTimeout(() => {
+        if (screen && !screen.classList.contains('fade-out')) {
+          if (bar) bar.style.width = '100%';
+          if (label) label.textContent = '100%';
+          if (status) status.textContent = '✨ Room Ready!';
+          setTimeout(() => {
+            screen.classList.add('fade-out');
+            setTimeout(() => screen.remove(), 700);
+          }, 300);
+        }
+      }, 3500);
+    })();
+  </script>
+
+
+  <!-- Bottom-Right Frosted Glass HUD Controls Card (Exact Match to Reference Image) -->
+  <div id="hud-controls-card">
+    <div class="hud-keys-group">
+      <div class="hud-key-row">
+        <div class="hud-key" id="key-up">&uarr;</div>
+      </div>
+      <div class="hud-key-row">
+        <div class="hud-key" id="key-w">W</div>
+        <div class="hud-key" id="key-s">S</div>
+        <div class="hud-key" id="key-d">D</div>
+      </div>
+    </div>
+
+    <div class="hud-icons-group">
+      <!-- Mouse Look / Rotation Icon -->
+      <div class="hud-icon-btn active" id="btn-toggle-mouselook" title="Toggle Mouse Look Mode (Esc to switch)" style="cursor: pointer;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="7" y="4" width="10" height="16" rx="5"></rect>
+          <line x1="12" y1="8" x2="12" y2="12"></line>
+        </svg>
+        <div class="hud-icon-label" id="hud-look-label">LOOK</div>
+      </div>
+
+      <!-- Sparkle / Interactive Icon -->
+      <div class="hud-icon-btn" title="Interactive">
+        <svg viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2z"/>
+        </svg>
+        <div class="hud-icon-label">3D</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Book Reading Navigation Hint (Keys X, C, O, B, N) -->
+  <div id="book-navigation-hint">
+    <div class="book-hint-action" id="btn-hint-open" style="cursor: pointer;" title="Put Back Book (O / Esc)">
+      <span class="key-pill">O</span>
+      <span>Put Back</span>
+    </div>
+    <div style="width: 1px; height: 16px; background: rgba(255,255,255,0.2);"></div>
+    <div class="book-hint-action" id="btn-hint-prev-book" style="cursor: pointer;" title="Previous Book (B)">
+      <span class="key-pill">B</span>
+      <span>Prev Book</span>
+    </div>
+    <div style="width: 1px; height: 16px; background: rgba(255,255,255,0.2);"></div>
+    <div class="book-hint-action" id="btn-hint-next-book" style="cursor: pointer;" title="Next Book (N)">
+      <span class="key-pill">N</span>
+      <span>Next Book</span>
+    </div>
+    <div style="width: 1px; height: 16px; background: rgba(255,255,255,0.2);"></div>
+    <div class="book-hint-action" id="btn-hint-prev" style="cursor: pointer;" title="Turn Page Back (X)">
+      <span class="key-pill">X</span>
+      <span>Prev Page</span>
+    </div>
+    <div style="width: 1px; height: 16px; background: rgba(255,255,255,0.2);"></div>
+    <div class="book-hint-action" id="btn-hint-next" style="cursor: pointer;" title="Turn Page Forward (C)">
+      <span class="key-pill">C</span>
+      <span>Next Page</span>
+    </div>
+    <div style="width: 1px; height: 16px; background: rgba(255,255,255,0.2);"></div>
+    <div class="book-hint-action" id="btn-hint-browse" style="cursor: pointer;" title="Browse Library (L)">
+      <span class="key-pill">L</span>
+      <span>All Books 📚</span>
+    </div>
+  </div>
+
+  <!-- Shelf Library Browser Modal (Select any book from the shelf) -->
+  <div id="shelf-library-modal" class="hidden">
+    <div id="shelf-library-card">
+      <div class="library-header">
+        <div>
+          <div class="badge-tag">RIGHT WALL SHELF LIBRARY</div>
+          <h2>Select Any Book to Read</h2>
+          <p class="library-sub">Click any volume to take it from the shelf and read with X / C page turns.</p>
+        </div>
+        <button id="btn-close-library" class="btn-close-modal" title="Close Library">✕</button>
+      </div>
+
+      <!-- Categories Filter -->
+      <div class="library-filter-chips">
+        <button class="filter-chip active" data-filter="all">All Books (15)</button>
+        <button class="filter-chip" data-filter="design">Architecture &amp; Design</button>
+        <button class="filter-chip" data-filter="science">Nature &amp; Science</button>
+        <button class="filter-chip" data-filter="literature">Literature &amp; Poetry</button>
+      </div>
+
+      <!-- Grid of Books in Shelf -->
+      <div id="shelf-books-grid" class="books-grid"></div>
+    </div>
+  </div>
+
+  <!-- Special Paper Note Modal (Handwritten Note from Bedside Drawer) -->
+  <div id="paper-note-modal" class="modal-overlay hidden">
+    <div class="note-card">
+      <button class="modal-close-btn" id="btn-close-note" title="Close Note (Esc)">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+
+      <div class="note-seal">★</div>
+      <div class="note-tag">A SPECIAL NOTE</div>
+      
+      <div class="note-message">
+        “Thank you for visiting my website”
+      </div>
+
+      <div class="note-divider"></div>
+
+      <div class="note-author">
+        by <span>Sivaprasad</span>
+      </div>
+
+      <div class="note-handle">
+        @roystek
+      </div>
+
+      <button class="btn-note-close" id="btn-dismiss-note">PUT BACK NOTE</button>
+    </div>
+  </div>
+
+  <!-- 3D Models (.GLB) Export & React Three Fiber Modal -->
+  <div id="export-models-modal" class="modal-overlay hidden">
+    <div id="export-card">
+      <button class="modal-close-btn" id="btn-close-export" title="Close (Esc)">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+
+      <div class="library-header">
+        <div>
+          <div class="badge-tag">GLTF 2.0 &bull; React Three.js Ready</div>
+          <h2>Reusable 3D Models Download</h2>
+          <p class="library-sub">Export optimized <code>.GLB</code> binary 3D models with embedded materials & textures for use in React Three Fiber (<code>@react-three/fiber</code>), Three.js, Blender, or Unity.</p>
+        </div>
+      </div>
+
+      <!-- Models Grid -->
+      <div class="export-grid">
+        <!-- Arched Cane Bed Model Card -->
+        <div class="export-item-card">
+          <div class="export-icon">🛏️</div>
+          <div class="export-title">Arched Cane Bed (FurniMesh)</div>
+          <div class="export-desc">Contemporary bed with distinctive arched headboard, natural woven cane rattan panel, upholstered base, and crisp bedding.</div>
+          <div class="export-meta">Format: <code>.GLB</code> &bull; Source: FurniMesh 6lgcl9</div>
+          <button class="btn-download-glb" id="btn-dl-bed">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>DOWNLOAD BED.GLB</span>
+          </button>
+        </div>
+
+        <!-- Clothes Wardrobe Model Card -->
+        <div class="export-item-card">
+          <div class="export-icon">🧥</div>
+          <div class="export-title">Clothes Wardrobe &amp; Outfits</div>
+          <div class="export-desc">Dual-door walnut wardrobe, brass hanging rail, hanging trench coat, sweater, linen shirt, cardigan, overcoat, folded denim, knitwear &amp; bins.</div>
+          <div class="export-meta">Format: <code>.GLB</code> &bull; Rigged: Dual Door Hinges</div>
+          <button class="btn-download-glb" id="btn-dl-clothes">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>DOWNLOAD CLOTHES.GLB</span>
+          </button>
+        </div>
+
+        <!-- Modern Sofa Model Card -->
+        <div class="export-item-card">
+          <div class="export-icon">🛋️</div>
+          <div class="export-title">Modern Upholstered Sofa (FurniMesh)</div>
+          <div class="export-desc">Modern 3-seater sofa with plush cushions, neutral textured upholstery, loose back cushions, and sleek angled feet.</div>
+          <div class="export-meta">Format: <code>.GLB</code> &bull; Source: FurniMesh svdt3g</div>
+          <button class="btn-download-glb" id="btn-dl-sofa">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>DOWNLOAD SOFA.GLB</span>
+          </button>
+        </div>
+
+        <!-- Minimalist Oak Nightstand Model Card -->
+        <div class="export-item-card">
+          <div class="export-icon">🪑</div>
+          <div class="export-title">Minimalist Oak Nightstand (FurniMesh)</div>
+          <div class="export-desc">Natural oak bedside table with softly rounded corners, integrated drawer, open storage cubby, and clean grain finish.</div>
+          <div class="export-meta">Format: <code>.GLB</code> &bull; Source: FurniMesh 733e4f</div>
+          <button class="btn-download-glb" id="btn-dl-nightstand">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>DOWNLOAD NIGHTSTAND.GLB</span>
+          </button>
+        </div>
+
+        <!-- Modern Dark Wood Desk Model Card -->
+        <div class="export-item-card">
+          <div class="export-icon">🖥️</div>
+          <div class="export-title">Modern Dark Wood Desk (FurniMesh)</div>
+          <div class="export-desc">Dark wood laminate computer desk with integrated monitor riser, dedicated CPU tower compartment, and 3-drawer storage unit.</div>
+          <div class="export-meta">Format: <code>.GLB</code> &bull; Source: FurniMesh z1rlyv</div>
+          <button class="btn-download-glb" id="btn-dl-desk">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>DOWNLOAD DESK.GLB</span>
+          </button>
+        </div>
+
+        <!-- Ergonomic Office Chair Model Card -->
+        <div class="export-item-card">
+          <div class="export-icon">💺</div>
+          <div class="export-title">Black Faux Leather Office Chair (FurniMesh)</div>
+          <div class="export-desc">High-back ergonomic gaming chair with headrest pillow, lumbar cushion, 5-star rolling casters, and contrast stitching.</div>
+          <div class="export-meta">Format: <code>.GLB</code> &bull; Source: FurniMesh dpa3da</div>
+          <button class="btn-download-glb" id="btn-dl-chair">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>DOWNLOAD CHAIR.GLB</span>
+          </button>
+        </div>
+
+        <!-- Black Leather Jacket Model Card -->
+        <div class="export-item-card">
+          <div class="export-icon">🧥</div>
+          <div class="export-title">Black Leather Jacket (MakeIt3D)</div>
+          <div class="export-desc">Photorealistic black leather motorcycle jacket on wooden wall hanger with natural folds, zipper, and collar detailing.</div>
+          <div class="export-meta">Format: <code>.GLB</code> &bull; Source: MakeIt3D 9mpcg399</div>
+          <button class="btn-download-glb" id="btn-dl-jacket">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>DOWNLOAD JACKET.GLB</span>
+          </button>
+        </div>
+
+        <!-- Fender Telecaster Electric Guitar Model Card -->
+        <div class="export-item-card">
+          <div class="export-icon">🎸</div>
+          <div class="export-title">Fender Telecaster Guitar (MakeIt3D)</div>
+          <div class="export-desc">Dark wood grain electric guitar with black pickguard, chrome hardware, dark fretboard, and custom wall hanger cradle.</div>
+          <div class="export-meta">Format: <code>.GLB</code> &bull; Source: MakeIt3D Psg5EVnYTIa0</div>
+          <button class="btn-download-glb" id="btn-dl-guitar">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>DOWNLOAD GUITAR.GLB</span>
+          </button>
+        </div>
+
+        <!-- Ceramic Flower Vase Model Card -->
+        <div class="export-item-card">
+          <div class="export-icon">🏺</div>
+          <div class="export-title">Ceramic Flower Vase (MakeIt3D)</div>
+          <div class="export-desc">Glossy textured ceramic vase with botanical floral petals, subtle glaze, and organic sculpting on the bookshelf.</div>
+          <div class="export-meta">Format: <code>.GLB</code> &bull; Source: MakeIt3D 7meht2if</div>
+          <button class="btn-download-glb" id="btn-dl-vase">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>DOWNLOAD VASE.GLB</span>
+          </button>
+        </div>
+
+        <!-- Computer Case Model Card -->
+        <div class="export-item-card">
+          <div class="export-icon">🖥️</div>
+          <div class="export-title">Gaming PC Case with RGB Fans (MakeIt3D)</div>
+          <div class="export-desc">Modern gaming computer chassis with dual glowing purple LED intake fans, glass side window, motherboard, and graphics card.</div>
+          <div class="export-meta">Format: <code>.GLB</code> &bull; Source: MakeIt3D 6sm5jlys</div>
+          <button class="btn-download-glb" id="btn-dl-case">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>DOWNLOAD PC_CASE.GLB</span>
+          </button>
+        </div>
+
+        <!-- Wireless Mouse Model Card -->
+        <div class="export-item-card">
+          <div class="export-icon">🖱️</div>
+          <div class="export-title">Ergonomic Wireless Mouse (MakeIt3D)</div>
+          <div class="export-desc">Sleek contoured wireless optical mouse with ergonomic palm contour and tactile scroll wheel on the RGB mousepad.</div>
+          <div class="export-meta">Format: <code>.GLB</code> &bull; Source: MakeIt3D mqy1hhpe</div>
+          <button class="btn-download-glb" id="btn-dl-mouse">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>DOWNLOAD MOUSE.GLB</span>
+          </button>
+        </div>
+
+        <!-- Full Room Scene Card -->
+        <div class="export-item-card">
+          <div class="export-icon">🏠</div>
+          <div class="export-title">Complete 3D Bedroom Scene</div>
+          <div class="export-desc">Entire interactive room containing study desk, chair, modern sofa, window with day/night sky, wall shelf, AC unit, and decor.</div>
+          <div class="export-meta">Format: <code>.GLB</code> &bull; Complete Environment</div>
+          <button class="btn-download-glb" id="btn-dl-room">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>DOWNLOAD FULL ROOM.GLB</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- React Three Fiber Usage Snippet -->
+      <div class="r3f-guide-box">
+        <div class="r3f-guide-header">
+          <span>⚡ How to use in React Three Fiber (R3F):</span>
+          <span class="r3f-tag">@react-three/drei</span>
+        </div>
+        <pre class="r3f-code"><code>import { Canvas } from '@react-three/fiber'
+import { useGLTF, OrbitControls, Stage } from '@react-three/drei'
+
+function Model({ url }) {
+  const { scene } = useGLTF(url)
+  return &lt;primitive object={scene} /&gt;
+}
+
+export default function App() {
+  return (
+    &lt;Canvas camera={{ position: [0, 2, 4], fov: 50 }}&gt;
+      &lt;ambientLight intensity={0.7} /&gt;
+      &lt;directionalLight position={[5, 8, 5]} intensity={1.2} castShadow /&gt;
+      &lt;Stage adjustCamera intensity={0.5} shadows="contact"&gt;
+        &lt;Model url="/models/bed.glb" /&gt;
+        {/* or &lt;Model url="/models/clothes_wardrobe.glb" /&gt; */}
+      &lt;/Stage&gt;
+      &lt;OrbitControls makeDefault /&gt;
+    &lt;/Canvas&gt;
+  )
+}
+useGLTF.preload('/models/bed.glb')</code></pre>
+      </div>
+    </div>
+  <!-- Handwritten Paper Note Modal -->
+  <div id="paper-note-modal" class="hidden">
+    <div class="note-card">
+      <div class="note-seal">✉️</div>
+      <div class="note-tag">Bedside Personal Note</div>
+      <div class="note-message">
+        "Thanks for visiting this room,"
+      </div>
+      <div class="note-divider"></div>
+      <div class="note-author">
+        Warmly written by <span>Siva</span>
+      </div>
+      <div class="note-handle">@roystek</div>
+      <button id="btn-dismiss-note" class="btn-note-close">
+        <span>FOLD &amp; PLACE BACK</span>
+      </button>
+      <button id="btn-close-note" class="btn-modal-close" aria-label="Close Note">&times;</button>
+    </div>
+  </div>
+
+  <!-- Click-to-Play Blocker Modal -->
+  <div id="blocker">
+    <div id="instructions-card">
+      <div class="badge-tag">WebGL 2.0 &bull; Interactive Room</div>
+      <h1>Cozy Bedroom &amp; Study</h1>
+      <p class="subtitle">Step into an intimate 3D bedroom. Select any book from the right wall shelf to read with 'X' and 'C' page turns, play lo-fi music on the desk speaker, and explore the cozy space.</p>
+
+      <div class="controls-grid">
+        <div class="control-item">
+          <div class="kbd-tag">W A S D</div>
+          <div>
+            <div class="control-desc">Walk Around</div>
+            <div class="control-sub">Move forward, back, left, right</div>
+          </div>
+        </div>
+        <div class="control-item">
+          <div class="kbd-tag">MOUSE</div>
+          <div>
+            <div class="control-desc">Look Around</div>
+            <div class="control-sub">First-person camera pitch/yaw</div>
+          </div>
+        </div>
+        <div class="control-item">
+          <div class="kbd-tag">X / C</div>
+          <div>
+            <div class="control-desc">Turn Pages</div>
+            <div class="control-sub">Prev [X] &bull; Next [C] in book</div>
+          </div>
+        </div>
+        <div class="control-item">
+          <div class="kbd-tag">CLICK / L</div>
+          <div>
+            <div class="control-desc">Select Any Book</div>
+            <div class="control-sub">Click book or press [L] to browse</div>
+          </div>
+        </div>
+      </div>
+
+      <button id="btn-enter">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"></circle>
+          <polygon points="10 8 16 12 10 16 10 8"></polygon>
+        </svg>
+        <span>ENTER COZY ROOM (CLICK TO START)</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Main ES Module Script -->
+  <script type="module" src="./js/main.js?v=38"></script>
+</body>
+</html>
